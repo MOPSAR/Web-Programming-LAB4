@@ -14,6 +14,7 @@ const appState = {
   extraCities: [],
   selectedCity: null,
   citySuggestions: [],
+  isRefreshingExtra: false,
 };
 
 let debounceTimer = null;
@@ -73,6 +74,22 @@ function createForecastMarkup(forecast) {
     .join('');
 }
 
+function createLoadingForecastMarkup() {
+  return `
+    <div class="forecast-day placeholder">Загрузка...</div>
+    <div class="forecast-day placeholder">Загрузка...</div>
+    <div class="forecast-day placeholder">Загрузка...</div>
+  `;
+}
+
+function createErrorForecastMarkup() {
+  return `
+    <div class="forecast-day placeholder">—</div>
+    <div class="forecast-day placeholder">—</div>
+    <div class="forecast-day placeholder">—</div>
+  `;
+}
+
 function renderSuggestions() {
   if (!appState.citySuggestions.length) {
     suggestions.innerHTML = '';
@@ -108,9 +125,11 @@ function renderMainWeather() {
         <p class="weather-description">Разрешите доступ к геолокации или введите город вручную</p>
       </div>
       <div class="forecast-list">
-        <div class="forecast-day placeholder">Сегодня</div>
-        <div class="forecast-day placeholder">Завтра</div>
-        <div class="forecast-day placeholder">Послезавтра</div>
+        ${createLoadingForecastMarkup()
+          .replaceAll('Загрузка...', 'Сегодня')
+          .replace('Сегодня', 'Сегодня')
+          .replace('Загрузка...', 'Завтра')
+          .replace('Загрузка...', 'Послезавтра')}
       </div>
     `;
     return;
@@ -142,6 +161,14 @@ function renderExtraCities() {
 
   citiesList.innerHTML = appState.extraCities
     .map((city) => {
+      const forecastMarkup = city.hasError
+        ? createErrorForecastMarkup()
+        : createForecastMarkup(city.forecast);
+
+      const descriptionText = city.hasError
+        ? 'Не удалось обновить прогноз для этого города'
+        : city.description;
+
       return `
         <article class="city-card">
           <div class="city-card__head">
@@ -150,9 +177,9 @@ function renderExtraCities() {
               Удалить
             </button>
           </div>
-          <p class="weather-description">${city.description}</p>
+          <p class="weather-description">${descriptionText}</p>
           <div class="forecast-list">
-            ${createForecastMarkup(city.forecast)}
+            ${forecastMarkup}
           </div>
         </article>
       `;
@@ -168,9 +195,7 @@ function setMainLoading(text = 'Получаем прогноз погоды...'
       <p class="weather-description">${text}</p>
     </div>
     <div class="forecast-list">
-      <div class="forecast-day placeholder">Загрузка...</div>
-      <div class="forecast-day placeholder">Загрузка...</div>
-      <div class="forecast-day placeholder">Загрузка...</div>
+      ${createLoadingForecastMarkup()}
     </div>
   `;
 }
@@ -183,11 +208,32 @@ function setMainError(message) {
       <p class="weather-description">${message}</p>
     </div>
     <div class="forecast-list">
-      <div class="forecast-day placeholder">—</div>
-      <div class="forecast-day placeholder">—</div>
-      <div class="forecast-day placeholder">—</div>
+      ${createErrorForecastMarkup()}
     </div>
   `;
+}
+
+function setExtraCitiesLoading() {
+  if (!appState.extraCities.length) return;
+
+  citiesList.innerHTML = appState.extraCities
+    .map((city) => {
+      return `
+        <article class="city-card">
+          <div class="city-card__head">
+            <h3 class="city-name">${city.title}</h3>
+            <button class="remove-btn" type="button" data-city-id="${city.id}">
+              Удалить
+            </button>
+          </div>
+          <p class="weather-description">Обновляем прогноз...</p>
+          <div class="forecast-list">
+            ${createLoadingForecastMarkup()}
+          </div>
+        </article>
+      `;
+    })
+    .join('');
 }
 
 function saveState() {
@@ -354,6 +400,85 @@ async function initMainLocation() {
   }
 }
 
+async function updateManualMainLocation() {
+  if (!appState.mainLocation || appState.mainLocation.source !== 'manual') {
+    return;
+  }
+
+  try {
+    setMainLoading('Обновляем прогноз для выбранного города...');
+
+    const weatherData = await fetchWeatherByCoords(
+      appState.mainLocation.latitude,
+      appState.mainLocation.longitude
+    );
+
+    appState.mainLocation = {
+      ...appState.mainLocation,
+      forecast: weatherData.forecast,
+      coords: weatherData.coords,
+    };
+
+    saveState();
+    renderMainWeather();
+  } catch (error) {
+    console.error(error);
+    setMainError('Не удалось обновить прогноз для выбранного города.');
+  }
+}
+
+async function refreshExtraCities() {
+  if (!appState.extraCities.length) return;
+
+  appState.isRefreshingExtra = true;
+  setExtraCitiesLoading();
+
+  const updatedCities = await Promise.all(
+    appState.extraCities.map(async (city) => {
+      try {
+        const weatherData = await fetchWeatherByCoords(city.latitude, city.longitude);
+
+        return {
+          ...city,
+          forecast: weatherData.forecast,
+          coords: weatherData.coords,
+          hasError: false,
+        };
+      } catch (error) {
+        console.error(error);
+
+        return {
+          ...city,
+          hasError: true,
+        };
+      }
+    })
+  );
+
+  appState.extraCities = updatedCities;
+  appState.isRefreshingExtra = false;
+  saveState();
+  renderExtraCities();
+}
+
+async function refreshAllWeather() {
+  refreshBtn.disabled = true;
+  refreshBtn.textContent = 'Обновление...';
+
+  try {
+    if (appState.mainLocation?.source === 'geolocation') {
+      await initMainLocation();
+    } else if (appState.mainLocation?.source === 'manual') {
+      await updateManualMainLocation();
+    }
+
+    await refreshExtraCities();
+  } finally {
+    refreshBtn.disabled = false;
+    refreshBtn.textContent = 'Обновить';
+  }
+}
+
 async function applySelectedCityAsMain(city) {
   setMainLoading('Получаем прогноз для выбранного города...');
   formError.textContent = '';
@@ -406,6 +531,7 @@ async function addSelectedCityToList(city) {
       country: city.country || '',
       admin1: city.admin1 || '',
       source: 'extra',
+      hasError: false,
     };
 
     appState.extraCities.push(cityCard);
@@ -432,13 +558,8 @@ function initApp() {
   initMainLocation();
 }
 
-refreshBtn.addEventListener('click', () => {
-  if (appState.mainLocation?.source === 'geolocation') {
-    initMainLocation();
-    return;
-  }
-
-  renderMainWeather();
+refreshBtn.addEventListener('click', async () => {
+  await refreshAllWeather();
 });
 
 citiesList.addEventListener('click', (event) => {

@@ -273,3 +273,10 @@ input {
   background: #eff6ff;
   border-color: #93c5fd;
 }
+
+.refresh-btn:disabled,
+.primary-btn:disabled,
+.remove-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
