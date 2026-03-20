@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Прогноз погоды</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div>
+        <h1 class="title">Прогноз погоды</h1>
+        <p class="subtitle">Сегодня и ближайшие дни</p>
+      </div>
+      <button class="refresh-btn" id="refreshBtn">Обновить</button>
+    </header>
+
+    <main class="main">
+      <section class="panel search-panel">
+        <h2 class="section-title">Выбор города</h2>
+
+        <form class="city-form" id="cityForm" autocomplete="off">
+          <label class="input-label" for="cityInput">Введите город</label>
+          <div class="input-wrap">
+            <input
+              type="text"
+              id="cityInput"
+              class="city-input"
+              placeholder="Например, Москва"
+            />
+            <button type="submit" class="primary-btn">Добавить</button>
+          </div>
+
+          <ul class="suggestions" id="suggestions"></ul>
+          <p class="form-error" id="formError"></p>
+        </form>
+      </section>
+
+      <section class="panel current-weather">
+        <div class="section-head">
+          <h2 class="section-title">Текущее местоположение</h2>
+          <span class="status" id="mainStatus">Ожидание данных</span>
+        </div>
+
+        <div class="weather-card" id="mainWeatherCard">
+          <div class="weather-card__top">
+            <h3 class="weather-location">Текущее местоположение</h3>
+            <p class="weather-description">Здесь позже появится прогноз</p>
+          </div>
+
+          <div class="forecast-list" id="mainForecast">
+            <div class="forecast-day placeholder">Сегодня</div>
+            <div class="forecast-day placeholder">Завтра</div>
+            <div class="forecast-day placeholder">Послезавтра</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel saved-cities">
+        <div class="section-head">
+          <h2 class="section-title">Дополнительные города</h2>
+          <span class="cities-note">Можно добавить несколько городов</span>
+        </div>
+
+        <div class="cities-list" id="citiesList">
+          <article class="city-card empty-card">
+            <p>Пока нет добавленных городов</p>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
