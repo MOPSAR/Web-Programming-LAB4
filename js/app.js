@@ -17,7 +17,42 @@ const appState = {
 function getDayLabel(index) {
   if (index === 0) return 'Сегодня';
   if (index === 1) return 'Завтра';
-  return 'День ' + (index + 1);
+  return 'Послезавтра';
+}
+
+function getWeatherDescription(code) {
+  const weatherCodes = {
+    0: 'Ясно',
+    1: 'Преимущественно ясно',
+    2: 'Переменная облачность',
+    3: 'Пасмурно',
+    45: 'Туман',
+    48: 'Иней',
+    51: 'Слабая морось',
+    53: 'Морось',
+    55: 'Сильная морось',
+    56: 'Ледяная морось',
+    57: 'Сильная ледяная морось',
+    61: 'Слабый дождь',
+    63: 'Дождь',
+    65: 'Сильный дождь',
+    66: 'Ледяной дождь',
+    67: 'Сильный ледяной дождь',
+    71: 'Слабый снег',
+    73: 'Снег',
+    75: 'Сильный снег',
+    77: 'Снежные зёрна',
+    80: 'Кратковременный дождь',
+    81: 'Ливень',
+    82: 'Сильный ливень',
+    85: 'Слабый снегопад',
+    86: 'Сильный снегопад',
+    95: 'Гроза',
+    96: 'Гроза с градом',
+    99: 'Сильная гроза с градом',
+  };
+
+  return weatherCodes[code] || 'Неизвестно';
 }
 
 function createForecastMarkup(forecast) {
@@ -136,10 +171,8 @@ function loadState() {
 
   try {
     const parsedState = JSON.parse(rawState);
-
     appState.mainLocation = parsedState.mainLocation || null;
     appState.extraCities = parsedState.extraCities || [];
-
     return true;
   } catch (error) {
     console.error('Failed to parse saved state:', error);
@@ -147,28 +180,40 @@ function loadState() {
   }
 }
 
-function getFakeForecastByCoords(lat, lon) {
-  const baseTemp = Math.round((Math.abs(lat) + Math.abs(lon)) % 15) + 5;
+function buildForecastFromApi(data) {
+  const maxTemps = data.daily.temperature_2m_max.slice(0, 3);
+  const minTemps = data.daily.temperature_2m_min.slice(0, 3);
+  const weatherCodes = data.daily.weather_code.slice(0, 3);
 
-  return [
-    { temp: baseTemp, description: 'Облачно' },
-    { temp: baseTemp - 1, description: 'Небольшой дождь' },
-    { temp: baseTemp - 2, description: 'Пасмурно' },
-  ];
+  return maxTemps.map((maxTemp, index) => {
+    const minTemp = minTemps[index];
+    const avgTemp = Math.round((maxTemp + minTemp) / 2);
+
+    return {
+      temp: avgTemp,
+      description: getWeatherDescription(weatherCodes[index]),
+    };
+  });
 }
 
-function fetchWeatherByCoords(lat, lon) {
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      resolve({
-        title: 'Текущее местоположение',
-        description: `Координаты: ${lat.toFixed(2)}, ${lon.toFixed(2)}`,
-        forecast: getFakeForecastByCoords(lat, lon),
-        coords: { lat, lon },
-        source: 'geolocation',
-      });
-    }, 700);
-  });
+async function fetchWeatherByCoords(lat, lon) {
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3`;
+
+  const response = await fetch(url);
+
+  if (!response.ok) {
+    throw new Error('Не удалось получить данные о погоде');
+  }
+
+  const data = await response.json();
+
+  return {
+    title: 'Текущее местоположение',
+    description: 'Прогноз на сегодня и 2 следующих дня',
+    forecast: buildForecastFromApi(data),
+    coords: { lat, lon },
+    source: 'geolocation',
+  };
 }
 
 function requestGeolocation() {
@@ -243,7 +288,8 @@ citiesList.addEventListener('click', (event) => {
 
 cityForm.addEventListener('submit', (event) => {
   event.preventDefault();
-  formError.textContent = 'Ручное добавление города подключим на следующем шаге';
+  formError.textContent = 'Добавление города подключим на следующем шаге';
+  suggestions.innerHTML = '';
 });
 
 initApp();
