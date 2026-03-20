@@ -14,15 +14,23 @@ const appState = {
   extraCities: [],
   selectedCity: null,
   citySuggestions: [],
-  isRefreshingExtra: false,
 };
 
 let debounceTimer = null;
 
-function getDayLabel(index) {
+function formatDayName(index) {
   if (index === 0) return 'Сегодня';
   if (index === 1) return 'Завтра';
   return 'Послезавтра';
+}
+
+function formatDateLabel(dateString) {
+  const date = new Date(dateString);
+
+  return date.toLocaleDateString('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+  });
 }
 
 function getWeatherDescription(code) {
@@ -60,34 +68,79 @@ function getWeatherDescription(code) {
   return weatherCodes[code] || 'Неизвестно';
 }
 
+function createPlaceholderForecastMarkup() {
+  return `
+    <div class="forecast-day placeholder">
+      <p class="forecast-label">Сегодня</p>
+      <p class="forecast-temp">—</p>
+      <p class="forecast-text">Нет данных</p>
+    </div>
+    <div class="forecast-day placeholder">
+      <p class="forecast-label">Завтра</p>
+      <p class="forecast-temp">—</p>
+      <p class="forecast-text">Нет данных</p>
+    </div>
+    <div class="forecast-day placeholder">
+      <p class="forecast-label">Послезавтра</p>
+      <p class="forecast-temp">—</p>
+      <p class="forecast-text">Нет данных</p>
+    </div>
+  `;
+}
+
+function createLoadingForecastMarkup() {
+  return `
+    <div class="forecast-day placeholder">
+      <p class="forecast-label">Сегодня</p>
+      <p class="forecast-temp">...</p>
+      <p class="forecast-text">Загрузка...</p>
+    </div>
+    <div class="forecast-day placeholder">
+      <p class="forecast-label">Завтра</p>
+      <p class="forecast-temp">...</p>
+      <p class="forecast-text">Загрузка...</p>
+    </div>
+    <div class="forecast-day placeholder">
+      <p class="forecast-label">Послезавтра</p>
+      <p class="forecast-temp">...</p>
+      <p class="forecast-text">Загрузка...</p>
+    </div>
+  `;
+}
+
+function createErrorForecastMarkup() {
+  return `
+    <div class="forecast-day placeholder">
+      <p class="forecast-label">Сегодня</p>
+      <p class="forecast-temp">—</p>
+      <p class="forecast-text">Ошибка</p>
+    </div>
+    <div class="forecast-day placeholder">
+      <p class="forecast-label">Завтра</p>
+      <p class="forecast-temp">—</p>
+      <p class="forecast-text">Ошибка</p>
+    </div>
+    <div class="forecast-day placeholder">
+      <p class="forecast-label">Послезавтра</p>
+      <p class="forecast-temp">—</p>
+      <p class="forecast-text">Ошибка</p>
+    </div>
+  `;
+}
+
 function createForecastMarkup(forecast) {
   return forecast
     .map((day, index) => {
       return `
         <div class="forecast-day">
-          <p class="forecast-label">${getDayLabel(index)}</p>
+          <p class="forecast-label">${formatDayName(index)}</p>
+          <p class="forecast-date">${formatDateLabel(day.date)}</p>
           <p class="forecast-temp">${day.temp}°C</p>
           <p class="forecast-text">${day.description}</p>
         </div>
       `;
     })
     .join('');
-}
-
-function createLoadingForecastMarkup() {
-  return `
-    <div class="forecast-day placeholder">Загрузка...</div>
-    <div class="forecast-day placeholder">Загрузка...</div>
-    <div class="forecast-day placeholder">Загрузка...</div>
-  `;
-}
-
-function createErrorForecastMarkup() {
-  return `
-    <div class="forecast-day placeholder">—</div>
-    <div class="forecast-day placeholder">—</div>
-    <div class="forecast-day placeholder">—</div>
-  `;
 }
 
 function renderSuggestions() {
@@ -122,14 +175,12 @@ function renderMainWeather() {
     mainWeatherCard.innerHTML = `
       <div class="weather-card__top">
         <h3 class="weather-location">Текущее местоположение</h3>
-        <p class="weather-description">Разрешите доступ к геолокации или введите город вручную</p>
+        <p class="weather-description">
+          Разрешите доступ к геолокации или введите город вручную
+        </p>
       </div>
       <div class="forecast-list">
-        ${createLoadingForecastMarkup()
-          .replaceAll('Загрузка...', 'Сегодня')
-          .replace('Сегодня', 'Сегодня')
-          .replace('Загрузка...', 'Завтра')
-          .replace('Загрузка...', 'Послезавтра')}
+        ${createPlaceholderForecastMarkup()}
       </div>
     `;
     return;
@@ -154,6 +205,7 @@ function renderExtraCities() {
     citiesList.innerHTML = `
       <article class="city-card empty-card">
         <p>Пока нет добавленных городов</p>
+        <p class="empty-card__hint">Добавьте минимум два города для полной функциональности</p>
       </article>
     `;
     return;
@@ -172,7 +224,10 @@ function renderExtraCities() {
       return `
         <article class="city-card">
           <div class="city-card__head">
-            <h3 class="city-name">${city.title}</h3>
+            <div>
+              <h3 class="city-name">${city.title}</h3>
+              <p class="city-source">Дополнительный город</p>
+            </div>
             <button class="remove-btn" type="button" data-city-id="${city.id}">
               Удалить
             </button>
@@ -221,7 +276,10 @@ function setExtraCitiesLoading() {
       return `
         <article class="city-card">
           <div class="city-card__head">
-            <h3 class="city-name">${city.title}</h3>
+            <div>
+              <h3 class="city-name">${city.title}</h3>
+              <p class="city-source">Дополнительный город</p>
+            </div>
             <button class="remove-btn" type="button" data-city-id="${city.id}">
               Удалить
             </button>
@@ -262,6 +320,7 @@ function loadState() {
 }
 
 function buildForecastFromApi(data) {
+  const dates = data.daily.time.slice(0, 3);
   const maxTemps = data.daily.temperature_2m_max.slice(0, 3);
   const minTemps = data.daily.temperature_2m_min.slice(0, 3);
   const weatherCodes = data.daily.weather_code.slice(0, 3);
@@ -271,6 +330,7 @@ function buildForecastFromApi(data) {
     const avgTemp = Math.round((maxTemp + minTemp) / 2);
 
     return {
+      date: dates[index],
       temp: avgTemp,
       description: getWeatherDescription(weatherCodes[index]),
     };
@@ -281,6 +341,22 @@ function buildLocationTitle(city) {
   const region = city.admin1 ? `, ${city.admin1}` : '';
   const country = city.country ? `, ${city.country}` : '';
   return `${city.name}${region}${country}`;
+}
+
+function buildLocationDescription(city) {
+  const parts = [];
+
+  if (city.admin1) {
+    parts.push(city.admin1);
+  }
+
+  if (city.country) {
+    parts.push(city.country);
+  }
+
+  parts.push('Прогноз на сегодня и 2 следующих дня');
+
+  return parts.join(' • ');
 }
 
 function clearCityInput() {
@@ -430,7 +506,6 @@ async function updateManualMainLocation() {
 async function refreshExtraCities() {
   if (!appState.extraCities.length) return;
 
-  appState.isRefreshingExtra = true;
   setExtraCitiesLoading();
 
   const updatedCities = await Promise.all(
@@ -456,7 +531,6 @@ async function refreshExtraCities() {
   );
 
   appState.extraCities = updatedCities;
-  appState.isRefreshingExtra = false;
   saveState();
   renderExtraCities();
 }
@@ -488,7 +562,7 @@ async function applySelectedCityAsMain(city) {
 
     appState.mainLocation = {
       title: buildLocationTitle(city),
-      description: 'Прогноз на сегодня и 2 следующих дня',
+      description: buildLocationDescription(city),
       forecast: weatherData.forecast,
       coords: weatherData.coords,
       source: 'manual',
@@ -522,7 +596,7 @@ async function addSelectedCityToList(city) {
     const cityCard = {
       id: Date.now(),
       title: buildLocationTitle(city),
-      description: 'Прогноз на сегодня и 2 следующих дня',
+      description: buildLocationDescription(city),
       forecast: weatherData.forecast,
       coords: weatherData.coords,
       cityName: city.name,
