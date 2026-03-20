@@ -12,7 +12,11 @@ const STORAGE_KEY = 'weather-app-state';
 const appState = {
   mainLocation: null,
   extraCities: [],
+  selectedCity: null,
+  citySuggestions: [],
 };
+
+let debounceTimer = null;
 
 function getDayLabel(index) {
   if (index === 0) return 'Сегодня';
@@ -64,6 +68,32 @@ function createForecastMarkup(forecast) {
           <p class="forecast-temp">${day.temp}°C</p>
           <p class="forecast-text">${day.description}</p>
         </div>
+      `;
+    })
+    .join('');
+}
+
+function renderSuggestions() {
+  if (!appState.citySuggestions.length) {
+    suggestions.innerHTML = '';
+    return;
+  }
+
+  suggestions.innerHTML = appState.citySuggestions
+    .map((city, index) => {
+      const region = city.admin1 ? `, ${city.admin1}` : '';
+      const country = city.country ? `, ${city.country}` : '';
+
+      return `
+        <li>
+          <button
+            type="button"
+            class="suggestion-btn"
+            data-suggestion-index="${index}"
+          >
+            ${city.name}${region}${country}
+          </button>
+        </li>
       `;
     })
     .join('');
@@ -161,7 +191,12 @@ function setMainError(message) {
 }
 
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+  const dataToSave = {
+    mainLocation: appState.mainLocation,
+    extraCities: appState.extraCities,
+  };
+
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(dataToSave));
 }
 
 function loadState() {
@@ -196,6 +231,12 @@ function buildForecastFromApi(data) {
   });
 }
 
+function buildLocationTitle(city) {
+  const region = city.admin1 ? `, ${city.admin1}` : '';
+  const country = city.country ? `, ${city.country}` : '';
+  return `${city.name}${region}${country}`;
+}
+
 async function fetchWeatherByCoords(lat, lon) {
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3`;
 
@@ -208,12 +249,22 @@ async function fetchWeatherByCoords(lat, lon) {
   const data = await response.json();
 
   return {
-    title: 'Текущее местоположение',
-    description: 'Прогноз на сегодня и 2 следующих дня',
     forecast: buildForecastFromApi(data),
     coords: { lat, lon },
-    source: 'geolocation',
   };
+}
+
+async function searchCities(query) {
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=ru&format=json`;
+
+  const response = await fetch(url);
+
+  if (!response.ok) {
+    throw new Error('Не удалось получить список городов');
+  }
+
+  const data = await response.json();
+  return data.results || [];
 }
 
 function requestGeolocation() {
@@ -244,7 +295,14 @@ async function initMainLocation() {
     const coords = await requestGeolocation();
     const weatherData = await fetchWeatherByCoords(coords.lat, coords.lon);
 
-    appState.mainLocation = weatherData;
+    appState.mainLocation = {
+      title: 'Текущее местоположение',
+      description: 'Прогноз на сегодня и 2 следующих дня',
+      forecast: weatherData.forecast,
+      coords: weatherData.coords,
+      source: 'geolocation',
+    };
+
     saveState();
     renderMainWeather();
   } catch (error) {
@@ -253,11 +311,45 @@ async function initMainLocation() {
   }
 }
 
+async function applySelectedCityAsMain(city) {
+  setMainLoading('Получаем прогноз для выбранного города...');
+  formError.textContent = '';
+
+  try {
+    const weatherData = await fetchWeatherByCoords(city.latitude, city.longitude);
+
+    appState.mainLocation = {
+      title: buildLocationTitle(city),
+      description: 'Прогноз на сегодня и 2 следующих дня',
+      forecast: weatherData.forecast,
+      coords: weatherData.coords,
+      source: 'manual',
+      cityName: city.name,
+      latitude: city.latitude,
+      longitude: city.longitude,
+      country: city.country || '',
+      admin1: city.admin1 || '',
+    };
+
+    appState.selectedCity = city;
+    appState.citySuggestions = [];
+    cityInput.value = buildLocationTitle(city);
+    suggestions.innerHTML = '';
+
+    saveState();
+    renderMainWeather();
+  } catch (error) {
+    console.error(error);
+    setMainError('Не удалось загрузить погоду для выбранного города.');
+  }
+}
+
 function initApp() {
   const hasSavedState = loadState();
 
   renderMainWeather();
   renderExtraCities();
+  renderSuggestions();
 
   if (hasSavedState && appState.mainLocation) {
     return;
@@ -267,7 +359,7 @@ function initApp() {
 }
 
 refreshBtn.addEventListener('click', () => {
-  if (appState.mainLocation?.coords) {
+  if (appState.mainLocation?.source === 'geolocation') {
     initMainLocation();
     return;
   }
@@ -286,10 +378,66 @@ citiesList.addEventListener('click', (event) => {
   renderExtraCities();
 });
 
-cityForm.addEventListener('submit', (event) => {
+suggestions.addEventListener('click', (event) => {
+  const button = event.target.closest('.suggestion-btn');
+
+  if (!button) return;
+
+  const index = Number(button.dataset.suggestionIndex);
+  const selectedCity = appState.citySuggestions[index];
+
+  if (!selectedCity) return;
+
+  appState.selectedCity = selectedCity;
+  cityInput.value = buildLocationTitle(selectedCity);
+  formError.textContent = '';
+  appState.citySuggestions = [];
+  renderSuggestions();
+});
+
+cityInput.addEventListener('input', () => {
+  const value = cityInput.value.trim();
+
+  appState.selectedCity = null;
+  formError.textContent = '';
+
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+  }
+
+  if (value.length < 2) {
+    appState.citySuggestions = [];
+    renderSuggestions();
+    return;
+  }
+
+  debounceTimer = setTimeout(async () => {
+    try {
+      const cities = await searchCities(value);
+      appState.citySuggestions = cities;
+      renderSuggestions();
+
+      if (!cities.length) {
+        formError.textContent = 'Город не найден. Выберите существующий вариант из списка.';
+      }
+    } catch (error) {
+      console.error(error);
+      appState.citySuggestions = [];
+      renderSuggestions();
+      formError.textContent = 'Не удалось загрузить подсказки городов.';
+    }
+  }, 400);
+});
+
+cityForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  formError.textContent = 'Добавление города подключим на следующем шаге';
-  suggestions.innerHTML = '';
+
+  if (!appState.selectedCity) {
+    formError.textContent = 'Выберите существующий город из выпадающего списка.';
+    return;
+  }
+
+  await applySelectedCityAsMain(appState.selectedCity);
 });
 
 initApp();
