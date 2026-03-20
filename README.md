@@ -6,4 +6,4 @@
 
 Видеофайл с демонстрацией работы приложения: 
 
-Deploy ссылка: 
+Deploy ссылка: https://mopsar.github.io/Web-Programming-LAB4/
