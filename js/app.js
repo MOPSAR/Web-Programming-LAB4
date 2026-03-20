@@ -237,6 +237,49 @@ function buildLocationTitle(city) {
   return `${city.name}${region}${country}`;
 }
 
+function clearCityInput() {
+  cityInput.value = '';
+  appState.selectedCity = null;
+  appState.citySuggestions = [];
+  formError.textContent = '';
+  renderSuggestions();
+}
+
+function isSameLocation(first, second) {
+  return (
+    first.name === second.name &&
+    Number(first.latitude).toFixed(3) === Number(second.latitude).toFixed(3) &&
+    Number(first.longitude).toFixed(3) === Number(second.longitude).toFixed(3)
+  );
+}
+
+function hasDuplicateCity(city) {
+  const isMainManualCity =
+    appState.mainLocation &&
+    appState.mainLocation.source === 'manual' &&
+    isSameLocation(
+      {
+        name: appState.mainLocation.cityName,
+        latitude: appState.mainLocation.latitude,
+        longitude: appState.mainLocation.longitude,
+      },
+      city
+    );
+
+  const existsInExtra = appState.extraCities.some((extraCity) =>
+    isSameLocation(
+      {
+        name: extraCity.cityName,
+        latitude: extraCity.latitude,
+        longitude: extraCity.longitude,
+      },
+      city
+    )
+  );
+
+  return isMainManualCity || existsInExtra;
+}
+
 async function fetchWeatherByCoords(lat, lon) {
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3`;
 
@@ -331,16 +374,47 @@ async function applySelectedCityAsMain(city) {
       admin1: city.admin1 || '',
     };
 
-    appState.selectedCity = city;
-    appState.citySuggestions = [];
-    cityInput.value = buildLocationTitle(city);
-    suggestions.innerHTML = '';
-
     saveState();
     renderMainWeather();
+    clearCityInput();
   } catch (error) {
     console.error(error);
     setMainError('Не удалось загрузить погоду для выбранного города.');
+  }
+}
+
+async function addSelectedCityToList(city) {
+  formError.textContent = '';
+
+  if (hasDuplicateCity(city)) {
+    formError.textContent = 'Этот город уже добавлен.';
+    return;
+  }
+
+  try {
+    const weatherData = await fetchWeatherByCoords(city.latitude, city.longitude);
+
+    const cityCard = {
+      id: Date.now(),
+      title: buildLocationTitle(city),
+      description: 'Прогноз на сегодня и 2 следующих дня',
+      forecast: weatherData.forecast,
+      coords: weatherData.coords,
+      cityName: city.name,
+      latitude: city.latitude,
+      longitude: city.longitude,
+      country: city.country || '',
+      admin1: city.admin1 || '',
+      source: 'extra',
+    };
+
+    appState.extraCities.push(cityCard);
+    saveState();
+    renderExtraCities();
+    clearCityInput();
+  } catch (error) {
+    console.error(error);
+    formError.textContent = 'Не удалось загрузить погоду для дополнительного города.';
   }
 }
 
@@ -437,7 +511,12 @@ cityForm.addEventListener('submit', async (event) => {
     return;
   }
 
-  await applySelectedCityAsMain(appState.selectedCity);
+  if (!appState.mainLocation) {
+    await applySelectedCityAsMain(appState.selectedCity);
+    return;
+  }
+
+  await addSelectedCityToList(appState.selectedCity);
 });
 
 initApp();
